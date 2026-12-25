@@ -140,18 +140,19 @@ describe("set_part_type", () => {
       { name: "fails_open", label: "Fails open", kind: "boolean" },
       { name: "note_a", label: "Note", kind: "text" },
       { name: "note_b", label: "Note", kind: "text" },
+      { name: "service_tag", label: "   ", kind: "text" },
       { name: "remark", label: "Remark", kind: "text" },
     ]);
     for (const [partId, x] of [["v1", 0], ["v2", 1200]] as const) {
       m.ok({ type: "place_part", partId, typeId: "motorized", partType: powered, levelId: "lvl-1", position: { x, y: 3000 }, mark: partId.toUpperCase(),
-        values: { connection_type: "E.05", minimum_open: 0, fails_open: false, note_a: "a", note_b: "b" } });
+        values: { connection_type: "E.05", minimum_open: 0, fails_open: false, note_a: "a", note_b: "b", service_tag: "A-1" } });
     }
     const done = executeCommand(m.head, { type: "set_part_type", partIds: ["v1", "v2"], typeId: "passive", partType: valve("Passive", [], []) });
     if (!done.ok) throw new Error(done.error.message);
     const [, line, ...more] = done.summary ?? [];
     expect(more).toEqual([]);
     expect(line).toMatch(/^Left out, as the new type doesn't take them: /);
-    expect(line?.split(": ")[1]?.split(", ").sort()).toEqual(["Connection type", "Fails open", "Minimum open", "Note"]);
+    expect(line?.split(": ")[1]?.split(", ").sort()).toEqual(["Connection type", "Fails open", "Minimum open", "Note", "service_tag"]);
   });
 
   it("refuses a type from another category, and a type the part already is", () => {

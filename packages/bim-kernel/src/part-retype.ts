@@ -211,7 +211,7 @@ export function leftOutLine(reader: TrackedReader, working: Readonly<Record<stri
     const was = requireKind(reader.get(before.typeId), "part_type").definition;
     for (const [name, value] of Object.entries(before.values)) {
       if (value === null || value === "" || Object.hasOwn(after.values, name)) continue;
-      labels.add((was.instanceParams.find((p) => p.name === name) ?? implicitInstanceParam(was, name))?.label ?? name);
+      labels.add((was.instanceParams.find((p) => p.name === name) ?? implicitInstanceParam(was, name))?.label.trim() || name);
     }
   }
   return labels.size > 0 ? [`Left out, as the new type doesn't take them: ${[...labels].join(", ")}`] : [];
