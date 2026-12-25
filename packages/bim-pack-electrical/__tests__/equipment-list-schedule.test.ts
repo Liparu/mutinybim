@@ -118,6 +118,36 @@ describe("a load typed in the preview grid", () => {
     expect(readEquipmentSchedule(nec, "P-1  Pump  208V 3PH  5 kVA  2,250 A").rows[0]).toMatchObject({ va: 5000, loadText: "5 kVA", problem: null });
   });
 
+  it.each(["FLA", "MCA"])("validates the signed current under %s in the list, schedule and preview", (heading) => {
+    const paste = (cell: string) => `Mark\tDescription\tVolts\tPhase\t${heading}\tMOCP\nP-1\tPump\t120\t1\t${cell}\t20`;
+    for (const cell of ["-2.25", "-2.25 A", "0.3 kW (-2.25 A)", "2,250 A (0.3 kW)", "0.3 kW"]) {
+      const row = readEquipmentSchedule(nec, paste(cell)).rows[0];
+      expect(row).toMatchObject({ va: null, problem: expect.stringContaining(heading) });
+      expect(readEquipmentList(nec, paste(cell)).rows[0]).toMatchObject({ va: null, problem: row?.problem });
+      expect(loadFromText(nec, row?.loadText ?? "", 120, 1)).toMatchObject({ va: null, problem: row?.problem });
+    }
+    for (const cell of ["2.25", "2,25 A", "2.25 A (0.3 kW)", "0.3 kW (2.25 A)"]) {
+      const row = readEquipmentSchedule(nec, paste(cell)).rows[0];
+      expect(row).toMatchObject({ va: 270, problem: null });
+      expect(readEquipmentList(nec, paste(cell)).rows[0]?.va).toBe(270);
+      expect(loadFromText(nec, row?.loadText ?? "", 120, 1).va).toBe(270);
+    }
+  });
+
+  it.each(["FLA", "MCA"])("does not substitute a mixed rating in kW for a doubtful %s", (heading) => {
+    const paste = `Mark\tDescription\tVolts\tPhase\t${heading}\tMOCP\nP-1\tPump\t120\t1\t2,250 A (0.3 kW)\t20`;
+    expect(readEquipmentSchedule(nec, paste).rows[0]?.va).toBeNull();
+    expect(readEquipmentList(nec, paste).rows[0]?.va).toBeNull();
+  });
+
+  it("keeps the usual Load precedence outside the named current columns", () => {
+    const paste = "Mark\tDescription\tVolts\tPhase\tLoad\nP-1\tPump\t120\t1\t2.25 A (0.3 kW)";
+    expect(readEquipmentSchedule(nec, paste).rows[0]).toMatchObject({ va: 300, loadText: "0.3 kW" });
+    expect(readEquipmentList(nec, paste).rows[0]?.va).toBe(300);
+    const fallback = "Mark\tDescription\tVolts\tPhase\tFLA\tMCA\nP-1\tPump\t120\t1\tN/A\t2.25 A";
+    expect(readEquipmentList(nec, fallback).rows[0]?.va).toBe(270);
+  });
+
   it("keeps trailing punctuation out of the decimal comma in both calculation and preview", () => {
     const paste = "Mark\tDescription\tkW\nP-1\tPump\t4,57, rated";
     const row = readEquipmentSchedule(nec, paste).rows[0];
@@ -165,7 +195,8 @@ describe("a load typed in the preview grid", () => {
     ["5 to 7 kW", "Load", 7000, "7 kW"],
     ["10/12 kW", "Load", 12000, "10/12 kW"],
     ["1/2 kW", "Load", 500, "1/2 kW"],
-    ["-5", "kW", 5000, "5 kW"],
+    ["-5", "kW", null, "-5"],
+    ["-5 kW", "Load", null, "-5 kW"],
     ["5 kW / 6 kVA", "kW", 6000, "6 kVA"],
     ["3 hp (2.2 kW)", "HP", 2200, "2.2 kW"],
     ["5 kilowatts", "Load", 5000, "5 kW"],

@@ -216,6 +216,22 @@ describe('WS-6 Pillar 3B: Generalized Multi-Discipline Equipment Requirements Sc
     expect(check('2,250 A (0.3 kW)')?.va).toBeNull()
   })
 
+  it.each(['FLA', 'MCA'])('validates the signed current under %s before saving a load', (heading) => {
+    const check = (value: string) => {
+      const paste = `Mark\tDescription\tVolts\tPhase\t${heading}\tMOCP\nP-1\tPump\t120\t1\t${value}\t20`
+      return checkDraft(NEC_2023, emptyModel(), readDraft(NEC_2023, paste))[0]
+    }
+    for (const cell of ['-2.25', '-2.25 A', '0.3 kW (-2.25 A)', '2,250 A (0.3 kW)', '0.3 kW']) {
+      const invalid = check(cell)
+      expect(invalid?.problems).toEqual([expect.stringContaining(heading)])
+      expect(invalid?.va).toBeNull()
+      expect(invalid?.multiDiscipline?.paramValues).not.toHaveProperty(heading.toLowerCase())
+    }
+    for (const cell of ['2.25', '2,25 A', '2.25 A (0.3 kW)', '0.3 kW (2.25 A)']) {
+      expect(check(cell)).toMatchObject({ va: 270, problems: [], multiDiscipline: { paramValues: { [heading.toLowerCase()]: 2.25 } } })
+    }
+  })
+
   it('does not take the load from the MCA while the FLA beside it reads both ways', () => {
     const rows = readDraft(NEC_2023, 'Mark\tDescription\tVolts\tPhase\tFLA\tMCA\nP-1\tPump\t120\t1\t2,250\t2.8')
     expect(checkDraft(NEC_2023, emptyModel(), rows)[0]?.va).toBeNull()

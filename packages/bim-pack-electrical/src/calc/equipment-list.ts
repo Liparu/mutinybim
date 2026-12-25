@@ -90,7 +90,7 @@ export function suggestLoadClass(description: string): { cls: LoadClass; basis: 
 
 // ---------------------------------------------------------------- columns
 
-type ElectricalColumn = "tag" | "description" | "quantity" | "voltage" | "phase" | "va" | "kva" | "w" | "kw" | "amps" | "hp";
+type ElectricalColumn = "tag" | "description" | "quantity" | "voltage" | "phase" | "va" | "kva" | "w" | "kw" | "amps" | "fla" | "mca" | "hp";
 type Column = ElectricalColumn | "mbh" | "btuh" | "cw" | "hw" | "waste" | "dfu" | "wsfu" | "connection";
 
 const ELECTRICAL_HEADER_WORDS: ReadonlyArray<readonly [Column, RegExp]> = [
@@ -103,7 +103,9 @@ const ELECTRICAL_HEADER_WORDS: ReadonlyArray<readonly [Column, RegExp]> = [
   ["va", /^(va|load ?\(va\)|load)$/i],
   ["kw", /^(kw|load ?\(kw\))$/i],
   ["w", /^(w|watts?|load ?\(w\))$/i],
-  ["amps", /^(a|amps?|fla|mca|current)$/i],
+  ["amps", /^(a|amps?|current)$/i],
+  ["fla", /^(fla(?:\s*a)?|full\s*load\s*amps?|rla)$/i],
+  ["mca", /^(mca(?:\s*a)?|min\.?\s*circuit\s*ampacity)$/i],
   ["hp", /^(hp|horsepower)$/i],
 ];
 
@@ -307,6 +309,7 @@ function bareNumber(cell: string): string | null {
  */
 function loadIn(cell: string, heading?: LoadColumn): LoadCell | null {
   const text = plainNumbers(cell);
+  if (/^[-−–]\s*[.,]?\d/.test(text)) return { values: {}, text, refusal: refused(`"${text}" is below zero: write the load without the sign`) };
   const named = firstLoad(writtenLoads(text));
   if (named) return named;
   const number = heading ? bareNumber(text) : null;
@@ -324,13 +327,30 @@ export function loadCellText(cell: string, heading: LoadColumn): string {
 
 /** The amps of a cell that names them beside another load ("16 A (5 kW)" → "16 A"); any other cell stays as it is. */
 export function ampsText(cell: string): string {
-  const amps = writtenLoads(plainNumbers(cell)).amps;
-  return amps ? `${amps} A` : cell;
+  const text = plainNumbers(cell);
+  const match = WITH_UNIT.find(([column]) => column === "amps")?.[1].exec(text);
+  if (!match) return cell;
+  // NUMBER is unsigned. Keep the sign on the selected current, leaving a range such as 5-7 A alone.
+  const minus = /(?:^|[^\d\s])\s*[-−]\s*$/.test(text.slice(0, match.index));
+  return `${minus ? "-" : ""}${match[1]} A`;
 }
 
-/** The current in an amps cell, read as a load under Amps is. */
-export function ampsIn(cell: string): number | null {
-  return loadIn(cell, "amps")?.values.amps ?? null;
+/** FLA and MCA specify a current. Another rating beside it cannot supply or override the current. */
+export function readLoadCurrent(raw: string, label: "FLA" | "MCA"): { value: number | null; text: string; problem?: string } {
+  const text = ampsText(raw).trim();
+  const cell = loadIn(text, "amps");
+  const number = cell?.text.replace(/ A$/, "") ?? text;
+  // Keep the heading on a rejected value so the preview cannot reinterpret it as a different load.
+  const invalid = (problem: string) => ({ value: null, text: `${label}: ${raw}`, problem: `${label} ${problem}` });
+  if (/^[-−]\s*[.,]?\d/.test(text) || (numberIn(text) ?? 0) < 0) return invalid(`"${raw}" must be a non-negative current in amps.`);
+  if (cell?.values.amps === undefined || cell.values.amps === null) return invalid(`"${raw}" must be in amps.`);
+  if (cell.refusal) return invalid(readsBothWaysProblem(number, number));
+  return { value: cell.values.amps, text: cell.text };
+}
+
+function currentCell(raw: string, label: "FLA" | "MCA"): LoadCell {
+  const { value, text, problem } = readLoadCurrent(raw, label);
+  return { values: { amps: value }, text, refusal: problem ? refused(problem) : null };
 }
 
 /** "2,250 kW" can mean 2.250 or 2250: what a cell says until someone picks one. */
@@ -346,7 +366,8 @@ export function readsBothWaysProblem(quoted: string, number: string): string {
 export function loadFromText(nec: NecEdition, text: string, voltageV: number | null, phases: 1 | 3 | null): RowLoad {
   const t = text.trim();
   if (t === "") return { va: null, vaBasis: "", problem: null };
-  const cell = loadIn(t);
+  const current = /^(FLA|MCA):\s*(.*)$/.exec(t);
+  const cell = current ? currentCell(current[2] ?? "", current[1] === "FLA" ? "FLA" : "MCA") : loadIn(t);
   if (!cell) return refused(/\d/.test(plainNumbers(t)) ? unitQuestion(t) : `"${t}" isn't a load: write it like 17 kW, 1,320 W, 4.2 A or 2 hp`);
   return cell.refusal ?? equipmentLoad(nec, cell.values, voltageV, phases);
 }
@@ -419,6 +440,9 @@ function rowLoadCell(byCol: RawRow["byCol"], free: FreeText): LoadCell | null {
     const cell = byCol[c] ? loadIn(byCol[c] ?? "", c) : null;
     if (cell) return cell;
   }
+  const absent = /^(n|no|false|none|n\/a|-|—)$/i;
+  if (byCol.fla && !absent.test(byCol.fla)) return currentCell(byCol.fla, "FLA");
+  if (byCol.mca && !absent.test(byCol.mca)) return currentCell(byCol.mca, "MCA");
   return firstLoad(free.loads);
 }
 
