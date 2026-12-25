@@ -72,6 +72,23 @@ describe("a load typed in the preview grid", () => {
     expect(loadFromText(nec, "2 hp", 208, 3).va).toBe(Math.round(7.5 * 208 * Math.sqrt(3)));
   });
 
+  it("reads a decimal comma, and refuses a load that is two loads to two readers", () => {
+    expect(loadFromText(nec, "4,57 kW", 400, 3)).toMatchObject({ va: 4570, problem: null });
+    expect(loadFromText(nec, "0,750 kW", 230, 1)).toMatchObject({ va: 750, problem: null });
+    expect(loadFromText(nec, "1,5 hp", 208, 3).va).toBe(loadFromText(nec, "1.5 hp", 208, 3).va);
+    expect(loadFromText(nec, "2,250 kW", 400, 3)).toEqual({ va: null, vaBasis: "", problem: '"2,250 kW" can mean 2.250 or 2250: write the one you mean, without a comma' });
+    // Nobody lists 1.32 W, and a point or a second group settles it.
+    expect(loadFromText(nec, "1,320 W", 120, 1)).toMatchObject({ va: 1320, problem: null });
+    expect(loadFromText(nec, "1,250.5 kW", 480, 3)).toMatchObject({ va: 1250500, problem: null });
+  });
+
+  it("reads and refuses the same in a pasted list, with a header row or without", () => {
+    const pasted = readEquipmentSchedule(nec, "Mark\tDescription\tVolts\tPhase\tkW\nP-1\tPump\t400\t3\t4,57\nP-2\tFan\t400\t3\t2,250").rows;
+    expect(pasted.map((r) => [r.tag, r.va, r.loadText])).toEqual([["P-1", 4570, "4,57 kW"], ["P-2", null, "2,250 kW"]]);
+    const bare = readEquipmentSchedule(nec, "P-1\tPump\t400V 3PH\t4,57 kW\nP-2\tFan\t400V 3PH\t2,250 kW").rows;
+    expect(bare.map((r) => [r.tag, r.va, r.loadText])).toEqual([["P-1", 4570, "4.57 kW"], ["P-2", null, "2,250 kW"]]);
+  });
+
   it("refuses a bare number or words instead of guessing the unit", () => {
     expect(loadFromText(nec, "17", 208, 3)).toMatchObject({ va: null, problem: "Say what 17 is: kW, W, VA, A or hp" });
     expect(loadFromText(nec, "TBD", 208, 3).problem).toBe('"TBD" isn\'t a load: write it like 17 kW, 1,320 W, 4.2 A or 2 hp');
