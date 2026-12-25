@@ -120,7 +120,7 @@ describe("a load typed in the preview grid", () => {
 
   it.each(["FLA", "MCA"])("validates the signed current under %s in the list, schedule and preview", (heading) => {
     const paste = (cell: string) => `Mark\tDescription\tVolts\tPhase\t${heading}\tMOCP\nP-1\tPump\t120\t1\t${cell}\t20`;
-    for (const cell of ["-2.25", "-2.25 A", "0.3 kW (-2.25 A)", "2,250 A (0.3 kW)", "0.3 kW"]) {
+    for (const cell of ["-2.25", "-2.25 A", "–2.25 A", "0.3 kW (-2.25 A)", "2,250 A (0.3 kW)", "0.3 kW"]) {
       const row = readEquipmentSchedule(nec, paste(cell)).rows[0];
       expect(row).toMatchObject({ va: null, problem: expect.stringContaining(heading) });
       expect(readEquipmentList(nec, paste(cell)).rows[0]).toMatchObject({ va: null, problem: row?.problem });
@@ -195,6 +195,14 @@ describe("a load typed in the preview grid", () => {
     ["5 to 7 kW", "Load", 7000, "7 kW"],
     ["10/12 kW", "Load", 12000, "10/12 kW"],
     ["1/2 kW", "Load", 500, "1/2 kW"],
+    ["rated -5 kW", "Load", null, "-5 kW"],
+    ["120 V (−5 kW)", "Load", null, "-5 kW"],
+    ["rated -5", "kW", null, "-5 kW"],
+    ["5 - 7 kW", "Load", 7000, "7 kW"],
+    ["5 kW at -10 °C", "Load", 5000, "5 kW"],
+    ["Heater - 5 kW", "Load", 5000, "5 kW"],
+    ["120 V – 5 kW", "Load", 5000, "5 kW"],
+    ["Heater-5 kW", "Load", 5000, "5 kW"],
     ["-5", "kW", null, "-5"],
     ["-5 kW", "Load", null, "-5 kW"],
     ["5 kW / 6 kVA", "kW", 6000, "6 kVA"],
@@ -203,6 +211,17 @@ describe("a load typed in the preview grid", () => {
     ["kW 5", "Load", null, "kW 5"],
     ["208/240V", "Load", null, "208/240V VA"],
   ];
+
+  it("refuses a signed load in a row without headings", () => {
+    const paste = "P-1\tPump\t208V\t3PH\t-5 kW";
+    expect(readEquipmentSchedule(nec, paste).rows[0]).toMatchObject({ va: null, loadText: "-5 kW" });
+    expect(readEquipmentList(nec, paste).rows[0]?.va).toBeNull();
+  });
+
+  it.each(["P-1\tPump - 5 kW\t208V 3PH", "P-1  Pump  208V 3PH - 5 kW", "EF-1\tExhaust fan – 5 kW\t208V\t3PH"])("reads a dash between words in %j as no sign", (paste) => {
+    expect(readEquipmentSchedule(nec, paste).rows[0]).toMatchObject({ va: 5000, loadText: "5 kW", problem: null });
+    expect(readEquipmentList(nec, paste).rows[0]?.va).toBe(5000);
+  });
 
   it.each(FORMS)("reads %j under %s the same in the list, the schedule and the preview", (cell, heading, va, text) => {
     const paste = `Mark\tDescription\tVolts\tPhase\t${heading}\nP-1\tPump\t208\t3\t${cell}`;

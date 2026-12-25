@@ -182,12 +182,22 @@ function plainNumbers(cell: string): string {
     .replace(/^\d{1,3}(?:\s\d{3})+(?=(?:[.,]\d+)?\s*[a-z]*\s*(?:\(|$))/i, (n) => n.replace(/\s/g, ""));
 }
 
+/**
+ * Keep a minus on the selected number: one that starts the cell, or stands right
+ * at the number after a space or a bracket ("rated -5 kW", "(-5 kW)"). The dash
+ * of a range ("5 - 7 A") or between words ("Pump - 5 kW", "EF-5 kW") is not one.
+ */
+function signedNumber(text: string, match: RegExpExecArray): string {
+  const minus = /^\s*[-−–]\s*$|(?:\t|[([:,;/=]\s*|[^\d\s] +)[-−–]$/.test(text.slice(0, match.index));
+  return (minus ? "-" : "") + match[1];
+}
+
 /** The numbers written with a load's unit, as written: "5 kVA (4,57 kW)" → kva "5", kw "4,57". */
 function writtenLoads(text: string): Partial<Record<LoadColumn, string>> {
   const out: Partial<Record<LoadColumn, string>> = {};
   for (const [c, re] of WITH_UNIT) {
-    const number = re.exec(text)?.[1];
-    if (number) out[c] = number;
+    const match = re.exec(text);
+    if (match) out[c] = signedNumber(text, match);
   }
   return out;
 }
@@ -277,9 +287,10 @@ function numberOf(column: LoadColumn, written: string): number | null {
  */
 function loadCell(column: LoadColumn, written: string): LoadCell | null {
   const number = written.replace(/[.,]+$/, "");
+  const text = `${number} ${LOAD_COLUMNS.find(([c]) => c === column)?.[1] ?? ""}`;
+  if (number.startsWith("-")) return { values: {}, text, refusal: refused(`"${text}" is below zero: write the load without the sign`) };
   const value = numberOf(column, number);
   if (value === null) return null;
-  const text = `${number} ${LOAD_COLUMNS.find(([c]) => c === column)?.[1] ?? ""}`;
   const doubtful = column !== "va" && column !== "w" && readsBothWays(number);
   return { values: { [column]: value }, text, refusal: doubtful ? refused(readsBothWaysProblem(text, number)) : null };
 }
@@ -297,8 +308,9 @@ const FIRST_NUMBER = new RegExp(String.raw`(${NUMBER})(?:\s*(?:-|–|—|to)\s*(
 function bareNumber(cell: string): string | null {
   const load = cell.replace(OTHER_UNITS, " ");
   const one = load.replace(COUNTS, " ");
-  const m = FIRST_NUMBER.exec(/\d/.test(one) ? one : load);
-  return m?.[2] ?? m?.[1] ?? null;
+  const text = /\d/.test(one) ? one : load;
+  const m = FIRST_NUMBER.exec(text);
+  return m ? m[2] ?? signedNumber(text, m) : null;
 }
 
 /**
@@ -329,10 +341,7 @@ export function loadCellText(cell: string, heading: LoadColumn): string {
 export function ampsText(cell: string): string {
   const text = plainNumbers(cell);
   const match = WITH_UNIT.find(([column]) => column === "amps")?.[1].exec(text);
-  if (!match) return cell;
-  // NUMBER is unsigned. Keep the sign on the selected current, leaving a range such as 5-7 A alone.
-  const minus = /(?:^|[^\d\s])\s*[-−]\s*$/.test(text.slice(0, match.index));
-  return `${minus ? "-" : ""}${match[1]} A`;
+  return match ? `${signedNumber(text, match)} A` : cell;
 }
 
 /** FLA and MCA specify a current. Another rating beside it cannot supply or override the current. */
