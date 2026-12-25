@@ -4,7 +4,7 @@
  * Changing a placed part's type keeps the part: its place, its mark and its
  * feeder. The new type supplies the parameters and the single-line symbol.
  */
-import { commandSchema, withUpgradePolicy, applyChangeset, builtinPartTypes, canonicalJson, planCommit, type BimElement, type Changeset, type Command, type CommandRequest, type LibraryEntry, type ModelState } from "../src";
+import { commandSchema, withUpgradePolicy, applyChangeset, builtinPartTypes, canonicalJson, executeCommand, planCommit, type BimElement, type Changeset, type Command, type CommandRequest, type LibraryEntry, type ModelState } from "../src";
 import { convertRevitType } from "../src/library/revit-convert";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { electricalDiagramGraph } from "@permitzip/bim-pack-electrical";
@@ -111,6 +111,21 @@ describe("set_part_type", () => {
     expect(node?.mainBreaker).toBe(true);
     expect(node?.lines.map((line) => line.text).join(" ")).toMatch(/225A BUS/);
     expect(node?.lines.map((line) => line.text).join(" ")).toMatch(/MCB/);
+  });
+
+  it("names the values the new type doesn't take, and says nothing when it takes them all", () => {
+    const m = placed();
+    const summaryOf = (typeId: string, partType?: LibraryEntry["definition"]) => {
+      const done = executeCommand(m.head, { type: "set_part_type", partIds: ["p2"], typeId, ...(partType ? { partType } : {}) });
+      if (!done.ok) throw new Error(done.error.message);
+      return done.summary;
+    };
+    // P2 has a panel name, which a panelboard takes, and says what it serves, which it doesn't.
+    expect(summaryOf(PANEL.id, PANEL.definition)).toEqual([
+      `Changed P2 to ${PANEL.definition.familyName}, ${PANEL.definition.typeName}`,
+      "Left out, as the new type doesn't take them: Serves",
+    ]);
+    expect(summaryOf("disconnect-208", { ...DISCONNECT.definition, typeName: "Another disconnect" })).toEqual([`Changed P2 to ${DISCONNECT.definition.familyName}, Another disconnect`]);
   });
 
   it("refuses a type from another category, and a type the part already is", () => {
