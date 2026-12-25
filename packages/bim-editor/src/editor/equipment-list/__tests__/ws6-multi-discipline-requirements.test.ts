@@ -201,6 +201,21 @@ describe('WS-6 Pillar 3B: Generalized Multi-Discipline Equipment Requirements Sc
     }
   })
 
+  it.each(['FLA', 'MCA'])('rejects wrong units under %s before deriving a current or VA', (heading) => {
+    const check = (value: string) => {
+      const text = `Mark\tDescription\tVolts\tPhase\t${heading}\tMOCP\nP-1\tPump\t120\t1\t${value}\t20`
+      return checkDraft(NEC_2023, emptyModel(), readDraft(NEC_2023, text))[0]
+    }
+    const invalid = check('2,250 kW')
+    expect(invalid?.problems).toEqual([expect.stringContaining(heading)])
+    expect(invalid?.va).toBeNull()
+    expect(invalid?.multiDiscipline?.paramValues).not.toHaveProperty(heading.toLowerCase())
+    expect(check('2,25 A')).toMatchObject({ va: 270, problems: [] })
+    // Amps named beside another load are the current, and are asked about all the same.
+    expect(check('2.25 A (0.3 kW)')).toMatchObject({ va: 270, problems: [] })
+    expect(check('2,250 A (0.3 kW)')?.va).toBeNull()
+  })
+
   it('does not take the load from the MCA while the FLA beside it reads both ways', () => {
     const rows = readDraft(NEC_2023, 'Mark\tDescription\tVolts\tPhase\tFLA\tMCA\nP-1\tPump\t120\t1\t2,250\t2.8')
     expect(checkDraft(NEC_2023, emptyModel(), rows)[0]?.va).toBeNull()

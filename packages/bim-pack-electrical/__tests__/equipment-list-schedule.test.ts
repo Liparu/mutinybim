@@ -118,6 +118,25 @@ describe("a load typed in the preview grid", () => {
     expect(readEquipmentSchedule(nec, "P-1  Pump  208V 3PH  5 kVA  2,250 A").rows[0]).toMatchObject({ va: 5000, loadText: "5 kVA", problem: null });
   });
 
+  it("keeps trailing punctuation out of the decimal comma in both calculation and preview", () => {
+    const paste = "Mark\tDescription\tkW\nP-1\tPump\t4,57, rated";
+    const row = readEquipmentSchedule(nec, paste).rows[0];
+    expect(row).toMatchObject({ va: 4570, loadText: "4,57 kW", problem: null });
+    expect(readEquipmentList(nec, paste).rows[0]?.va).toBe(4570);
+    expect(loadFromText(nec, row?.loadText ?? "", 120, 1).va).toBe(4570);
+  });
+
+  it.each(["1 / 2", "1 / 2 hp", "1\u20442"])("keeps the spaced fraction %s at half a horsepower", (cell) => {
+    const paste = `Mark\tDescription\tVolts\tPhase\tHP\nP-1\tPump\t208\t3\t${cell}`;
+    const expected = loadFromText(nec, "0.5 hp", 208, 3).va;
+    expect(expected).toBeGreaterThan(0);
+    const row = readEquipmentSchedule(nec, paste).rows[0];
+    expect(row?.va).toBe(expected);
+    expect(readEquipmentList(nec, paste).rows[0]?.va).toBe(expected);
+    expect(loadFromText(nec, row?.loadText ?? "", 208, 3).va).toBe(expected);
+    expect(loadFromText(nec, "1 / 2 hp", 208, 3).va).toBe(expected);
+  });
+
   // The cell, its heading, the load in VA and the text the preview grid gets.
   const FORMS: ReadonlyArray<readonly [string, string, number | null, string]> = [
     [".5", "kW", 500, ".5 kW"],

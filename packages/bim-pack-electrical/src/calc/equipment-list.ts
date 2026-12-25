@@ -174,6 +174,7 @@ const WITH_UNIT = LOAD_COLUMNS.map(([c, , unit]) => [c, new RegExp(String.raw`($
 /** "1½" as "1 1/2", and "1 250" as "1250" where the cell holds nothing else but its unit. */
 function plainNumbers(cell: string): string {
   return cell
+    .replace(/(\d)\s*[/\u2044]\s*(?=\d)/g, "$1/")
     .replace(/ ?[¼½¾⅓⅔⅛⅜⅝⅞]/g, (f) => ` ${f.trim().normalize("NFKC").replace("\u2044", "/")}`)
     .trim()
     .replace(/^\d{1,3}(?:\s\d{3})+(?=(?:[.,]\d+)?\s*[a-z]*\s*(?:\(|$))/i, (n) => n.replace(/\s/g, ""));
@@ -273,9 +274,9 @@ function numberOf(column: LoadColumn, written: string): number | null {
  * 1320: nobody lists a load of 1.32 W.
  */
 function loadCell(column: LoadColumn, written: string): LoadCell | null {
-  const value = numberOf(column, written);
-  if (value === null) return null;
   const number = written.replace(/[.,]+$/, "");
+  const value = numberOf(column, number);
+  if (value === null) return null;
   const text = `${number} ${LOAD_COLUMNS.find(([c]) => c === column)?.[1] ?? ""}`;
   const doubtful = column !== "va" && column !== "w" && readsBothWays(number);
   return { values: { [column]: value }, text, refusal: doubtful ? refused(readsBothWaysProblem(text, number)) : null };
@@ -319,6 +320,12 @@ function loadIn(cell: string, heading?: LoadColumn): LoadCell | null {
 /** A pasted load cell with its unit, as the preview grid shows it ("2.25 (rated)" under kW → "2.25 kW"); a cell without a number stays as it is. */
 export function loadCellText(cell: string, heading: LoadColumn): string {
   return loadIn(cell, heading)?.text ?? cell.trim();
+}
+
+/** The amps of a cell that names them beside another load ("16 A (5 kW)" → "16 A"); any other cell stays as it is. */
+export function ampsText(cell: string): string {
+  const amps = writtenLoads(plainNumbers(cell)).amps;
+  return amps ? `${amps} A` : cell;
 }
 
 /** The current in an amps cell, read as a load under Amps is. */

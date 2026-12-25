@@ -1,5 +1,5 @@
 import { necEdition, type NecEdition } from '@permitzip/bim-calc'
-import { ampsIn, loadCellText, loadFromText, numberIn, readsBothWaysProblem, suggestLoadClass, type LoadClass } from '@permitzip/bim-pack-electrical'
+import { ampsIn, ampsText, loadCellText, loadFromText, numberIn, readsBothWaysProblem, suggestLoadClass, type LoadClass } from '@permitzip/bim-pack-electrical'
 import { readsBothWays } from '@permitzip/bim-units'
 import type { EquipmentRequirementBaseline, ParamDef, ParamValue } from '@permitzip/bim-kernel'
 
@@ -354,11 +354,14 @@ export function parseCurrentAmps(raw: string, label: string): { readonly value: 
  * and asked about when it is two currents to two readers ("2,250" is 2250 or 2.25).
  */
 export function parseLoadAmps(raw: string, label: 'FLA' | 'MCA'): { readonly value: number | null; readonly problem?: string } {
-  const number = loadCellText(raw, 'amps').replace(/ A$/, '')
+  const text = ampsText(raw)
+  const number = loadCellText(text, 'amps').replace(/ A$/, '')
   if (readsBothWays(number)) return { value: null, problem: `${label} ${readsBothWaysProblem(number, number)}` }
-  const read = parseCurrentAmps(raw, label)
-  const amps = ampsIn(raw)
-  return read.problem || read.value === null || amps === null ? read : { value: round2(amps) }
+  const read = parseCurrentAmps(text, label)
+  if (read.problem || read.value === null) return read
+  const amps = ampsIn(text)
+  if (amps === null) return { value: null, problem: `${label} "${raw}" must be in amps.` }
+  return { value: round2(amps) }
 }
 
 export function parseGasMbh(raw: string, headerUnit?: HeaderRule['headerUnit']): { readonly value: number | null; readonly problem?: string } {
