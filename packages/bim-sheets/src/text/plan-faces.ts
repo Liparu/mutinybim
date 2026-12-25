@@ -10,11 +10,12 @@ export interface PlanFace {
 }
 
 /**
- * The note face for plan text (room names, tags, marks) the standard faces
- * can't print, such as "ř", "ł" and "ő". Undefined when the standard face
- * prints the text, when it is set in a serif or fixed-width family, or when a
- * character is missing from the note faces too: that text keeps the standard
- * face and its stand-ins, so a sheet with no such letters prints the same bytes.
+ * The note face for plan text (room names, tags, marks) with a Latin
+ * Extended-A letter the standard faces can't print, such as "ř", "ł" and "ő".
+ * Undefined without such a letter, for a serif or fixed-width family, and when
+ * a character is missing from the note faces too: that text keeps the standard
+ * face and its stand-ins. A symbol alone ("≤", "Δ", "Ω") keeps them as well,
+ * so a sheet with no such letters prints the same bytes.
  */
 export function planFaces(doc: PDFDocument, standard: PDFFont, noteFonts: NoteFontSource | null, primitives: SheetScene["primitives"]) {
   const noteCodepoints = new Set<number>(NOTE_FONT_CODEPOINTS);
@@ -26,7 +27,7 @@ export function planFaces(doc: PDFDocument, standard: PDFFont, noteFonts: NoteFo
     const fam = fontFamily?.toLowerCase() ?? "";
     if (["courier", "mono", "times", "serif", "georgia"].some((w) => fam.includes(w))) return undefined; // the PDF core's own families
     const cps = [...text].map((c) => c.codePointAt(0) ?? 0);
-    if (cps.every((c) => winAnsiSet.has(c)) || !cps.every((c) => noteCodepoints.has(c))) return undefined;
+    if (!cps.some((c) => c >= 0x100 && c <= 0x17f && !winAnsiSet.has(c)) || !cps.every((c) => noteCodepoints.has(c))) return undefined;
     const key: NoteFace = bold ? (italic ? "boldItalic" : "bold") : italic ? "italic" : "regular";
     let have = faces.get(key);
     if (!have) {

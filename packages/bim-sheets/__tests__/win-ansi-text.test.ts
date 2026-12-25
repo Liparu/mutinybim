@@ -130,6 +130,19 @@ describe("standard-font text in a sheet PDF", () => {
     expect(Buffer.from((await renderSheetPdfWith(plain, META, null, nodeNoteFonts())).bytes).equals(Buffer.from((await renderSheetPdfWith(plain, META, null)).bytes))).toBe(true);
   });
 
+  it("keeps the stand-ins and the bytes of a sheet whose only unusual characters are symbols", async () => {
+    // The note faces draw these symbols too, but only letters call for them.
+    const symbols = ["480V Δ − 208Y/120V", "Ø25 ≤ 50", "50 Ω"];
+    const without = await renderSheetPdfWith(scene(symbols), META, null);
+    const withFonts = await renderSheetPdfWith(scene(symbols), META, null, nodeNoteFonts());
+    expect(without.substitutedText.map((s) => s.text)).toEqual(symbols);
+    expect(withFonts.substitutedText).toEqual(without.substitutedText);
+    expect(Buffer.from(withFonts.bytes).equals(Buffer.from(without.bytes))).toBe(true);
+    // A symbol in the same text as such a letter prints with it. On the same sheet, a text of its own keeps its stand-in.
+    const mixed = await renderSheetPdfWith(scene(["PŘÍČKA ≥ 2 m, 50 Ω", "Ø25 ≤ 50"]), META, null, nodeNoteFonts());
+    expect(mixed.substitutedText).toEqual([{ text: "Ø25 ≤ 50", printed: "Ø25 <= 50" }]);
+  });
+
   it("maps every vulgar fraction to ASCII, hyphenated after a whole number, and anything else unknown to ?", () => {
     const supported = new Set<number>([...Array.from({ length: 95 }, (_, i) => 0x20 + i), 0xbc, 0xbd, 0xbe]);
     expect(winAnsiText('2⅝"', supported)).toBe('2-5/8"');
