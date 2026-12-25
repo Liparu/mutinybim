@@ -13,7 +13,7 @@ import { sourceTradeOf } from "./connections/model";
 import { unitSystemOf } from "./display-units";
 import { TrackedReader, requireKind } from "./model";
 import { GLOBAL_PARTITION } from "./partition";
-import { instanceValueIssues, partTypeIssues, resolveConnectors, type ResolvedConnector } from "./parts";
+import { implicitInstanceParam, instanceValueIssues, partTypeIssues, resolveConnectors, type ResolvedConnector } from "./parts";
 import { downgradeShippedBuiltinEndTypes } from "./services/write-gate";
 import { asElementId, type BimElement, type ElementId, type ParamValue, type PartInstance, type PartTypeElement } from "./types";
 
@@ -208,10 +208,10 @@ export function leftOutLine(reader: TrackedReader, working: Readonly<Record<stri
   for (const before of changed) {
     const after = working[before.id];
     if (after?.kind !== "part") continue;
-    const was = requireKind(reader.get(before.typeId), "part_type");
+    const was = requireKind(reader.get(before.typeId), "part_type").definition;
     for (const [name, value] of Object.entries(before.values)) {
       if (value === null || value === "" || Object.hasOwn(after.values, name)) continue;
-      labels.add(was.definition.instanceParams.find((p) => p.name === name)?.label ?? name);
+      labels.add((was.instanceParams.find((p) => p.name === name) ?? implicitInstanceParam(was, name))?.label ?? name);
     }
   }
   return labels.size > 0 ? [`Left out, as the new type doesn't take them: ${[...labels].join(", ")}`] : [];
