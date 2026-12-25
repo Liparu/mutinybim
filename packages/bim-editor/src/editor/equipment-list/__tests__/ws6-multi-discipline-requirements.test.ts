@@ -206,6 +206,21 @@ describe('WS-6 Pillar 3B: Generalized Multi-Discipline Equipment Requirements Sc
     expect(checkDraft(NEC_2023, emptyModel(), rows)[0]?.va).toBeNull()
   })
 
+  it.each([
+    ['kW', '.5 (rated)', 500],
+    ['Load', '2,250 kW (rated)', null],
+    ['Load', '.5 kW', 500],
+    ['kW', 'approx. 5', 5000],
+    ['FLA', 'approx. 5', 600],
+    ['FLA', '2 circuits, 2,250', null],
+    ['MCA', ',5 A', 60],
+  ])('reads a list with other trades\' columns the same: %s "%s"', (heading, cell, va) => {
+    const rows = readDraft(NEC_2023, `Mark\tDescription\tVolts\tPhase\t${heading}\tMOCP\nP-1\tPump\t120\t1\t${cell}\t20`)
+    const check = checkDraft(NEC_2023, emptyModel(), rows)[0]!
+    expect(check.va).toBe(va)
+    expect(check.problems).toHaveLength(va === null ? 1 : 0)
+  })
+
   it('takes an MCA corrected in its own grid column', () => {
     const text = 'Mark\tDescription\tVolts\tPhase\tMCA\nP-1\tPump\t120\t1\t2,250'
     const parameters = builtinEquipmentParameters()

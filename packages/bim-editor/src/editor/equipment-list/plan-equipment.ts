@@ -15,11 +15,11 @@ import {
 import { EQUIPMENT_DRAFT_FIELDS, EQUIPMENT_DRAFT_PARAMETERS } from '@permitzip/bim-library'
 import { declareParameters, parseParameterText, undeclared, type EquipmentParameter } from './parameters'
 import {
-  doubtfulAmps,
   MULTI_DISCIPLINE_EXTRA_PARAM_DEFS,
   equipmentRequirementBaselineOf,
   normalizeMultiDisciplineRow,
   parseEquipmentRequirements,
+  parseLoadAmps,
   type BuildingType,
   type MultiDisciplineEquipmentRow,
   type NormalizedEquipmentValues,
@@ -441,7 +441,7 @@ export function checkDraftRow(nec: NecEdition | null, row: EquipmentDraftRow, ta
 
   // Only horsepower reads a code table; kW, VA and amps read the same under any edition.
   const load =
-    nec === null && /\bhp\b/i.test(row.load)
+    nec === null && /hp\b|horsepower/i.test(row.load)
       ? { va: null, vaBasis: '', problem: 'Horsepower needs the NEC edition to read its table current: set it in the project’s Code Study, or give the amps.' }
       : loadFromText(nec ?? UNIT_READING_EDITION, row.load, voltageV, phases)
   if (load.problem) problems.push(load.problem)
@@ -486,10 +486,11 @@ export function checkDraftRow(nec: NecEdition | null, row: EquipmentDraftRow, ta
       problems.push(`The column for ${name} isn't a parameter this list knows any more; choose another or Not used.`)
       continue
     }
-    const read = (name === 'mca' ? doubtfulAmps(raw, 'MCA') : null) ?? parseParameterText(p, raw)
-    if ('problem' in read) {
-      if (!problems.includes(read.problem)) problems.push(read.problem)
-    } else if (read.value !== null) extras[name] = read.value
+    const read = name === 'mca' && p.valueType === 'quantity' ? parseLoadAmps(raw, 'MCA') : parseParameterText(p, raw)
+    const problem = 'problem' in read ? read.problem : undefined
+    if (problem) {
+      if (!problems.includes(problem)) problems.push(problem)
+    } else if ('value' in read && read.value !== null) extras[name] = read.value
   }
 
   const { cls } = suggestLoadClass(`${row.description} ${mark}`)

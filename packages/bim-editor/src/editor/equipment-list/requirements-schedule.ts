@@ -1,5 +1,5 @@
 import { necEdition, type NecEdition } from '@permitzip/bim-calc'
-import { loadFromText, numberIn, readsBothWaysProblem, suggestLoadClass, type LoadClass } from '@permitzip/bim-pack-electrical'
+import { ampsIn, loadCellText, loadFromText, numberIn, readsBothWaysProblem, suggestLoadClass, type LoadClass } from '@permitzip/bim-pack-electrical'
 import { readsBothWays } from '@permitzip/bim-units'
 import type { EquipmentRequirementBaseline, ParamDef, ParamValue } from '@permitzip/bim-kernel'
 
@@ -350,12 +350,15 @@ export function parseCurrentAmps(raw: string, label: string): { readonly value: 
 }
 
 /**
- * A load current that is two currents to two readers ("2,250" is 2250 or 2.25), which
- * is asked about before anything is worked out from it. Null: it reads one way.
+ * An FLA or MCA, from which a load is worked out: read as a load under Amps is,
+ * and asked about when it is two currents to two readers ("2,250" is 2250 or 2.25).
  */
-export function doubtfulAmps(raw: string, label: 'FLA' | 'MCA'): { readonly value: null; readonly problem: string } | null {
-  const number = /[\d,.]*\d/.exec(raw)?.[0] ?? ''
-  return readsBothWays(number) ? { value: null, problem: `${label} ${readsBothWaysProblem(number, number)}` } : null
+export function parseLoadAmps(raw: string, label: 'FLA' | 'MCA'): { readonly value: number | null; readonly problem?: string } {
+  const number = loadCellText(raw, 'amps').replace(/ A$/, '')
+  if (readsBothWays(number)) return { value: null, problem: `${label} ${readsBothWaysProblem(number, number)}` }
+  const read = parseCurrentAmps(raw, label)
+  const amps = ampsIn(raw)
+  return read.problem || read.value === null || amps === null ? read : { value: round2(amps) }
 }
 
 export function parseGasMbh(raw: string, headerUnit?: HeaderRule['headerUnit']): { readonly value: number | null; readonly problem?: string } {
@@ -417,29 +420,6 @@ function hasTextValue(s: string | undefined): boolean {
 }
 
 const DEFAULT_NEC = necEdition('2023')
-
-/** Formats a load cell using the header's unit when the cell itself is a bare number. */
-function withLoadHeaderUnit(raw: string, headerUnit?: HeaderRule['headerUnit']): string {
-  const t = raw.trim()
-  if (!t || !headerUnit) return t
-  if (/[a-zA-Z]/.test(t)) return t
-  switch (headerUnit) {
-    case 'kw':
-      return `${t} kW`
-    case 'kva':
-      return `${t} kVA`
-    case 'va':
-      return `${t} VA`
-    case 'w':
-      return `${t} W`
-    case 'hp':
-      return `${t} hp`
-    case 'a':
-      return `${t} A`
-    default:
-      return t
-  }
-}
 
 export function emptyMultiDisciplineRow(key: string, buildingType?: BuildingType): MultiDisciplineEquipmentRow {
   return {
@@ -506,9 +486,9 @@ export function normalizeMultiDisciplineRow(
   }
   const phases: 1 | 3 | null = pRaw === 1 || pRaw === 3 ? pRaw : null
 
-  const flaRes = doubtfulAmps(row.fla, 'FLA') ?? parseCurrentAmps(row.fla, 'FLA')
+  const flaRes = parseLoadAmps(row.fla, 'FLA')
   if (flaRes.problem) problems.push(flaRes.problem)
-  const mcaRes = doubtfulAmps(row.mca, 'MCA') ?? parseCurrentAmps(row.mca, 'MCA')
+  const mcaRes = parseLoadAmps(row.mca, 'MCA')
   if (mcaRes.problem) problems.push(mcaRes.problem)
   const mocpRes = parseCurrentAmps(row.mocp, 'MOCP')
   if (mocpRes.problem) problems.push(mocpRes.problem)
@@ -522,7 +502,7 @@ export function normalizeMultiDisciplineRow(
         ? `${mcaRes.value} A`
         : ''
   const loadRead =
-    nec === null && /\bhp\b/i.test(loadText)
+    nec === null && /hp\b|horsepower/i.test(loadText)
       ? { va: null, vaBasis: '', problem: 'Horsepower needs the NEC edition to read its table current, or give FLA/kW.' }
       : loadFromText(nec ?? DEFAULT_NEC, loadText, voltageV, phases)
   if (loadRead.problem) problems.push(loadRead.problem)
@@ -759,6 +739,7 @@ export function parseEquipmentRequirements(
     }
   })
 
+  const loadColumn = headerUnits.load === 'a' ? 'amps' : (['kva', 'va', 'kw', 'w', 'hp'] as const).find((u) => u === headerUnits.load)
   const rows: MultiDisciplineEquipmentRow[] = []
   const normalized: NormalizedEquipmentValues[] = []
   const baselines: EquipmentRequirementBaseline[] = []
@@ -775,7 +756,7 @@ export function parseEquipmentRequirements(
       if (!val) return
       const field = mappedFields[idx]
       if (field) {
-        mutable[field] = field === 'load' ? withLoadHeaderUnit(val, headerUnits.load) : val
+        mutable[field] = field === 'load' && loadColumn ? loadCellText(val, loadColumn) : val
       } else if (heading.trim()) {
         extras[heading.trim()] = val
       }

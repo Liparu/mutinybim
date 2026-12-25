@@ -86,7 +86,7 @@ describe("a load typed in the preview grid", () => {
     const pasted = readEquipmentSchedule(nec, "Mark\tDescription\tVolts\tPhase\tkW\nP-1\tPump\t400\t3\t4,57\nP-2\tFan\t400\t3\t2,250").rows;
     expect(pasted.map((r) => [r.tag, r.va, r.loadText])).toEqual([["P-1", 4570, "4,57 kW"], ["P-2", null, "2,250 kW"]]);
     const bare = readEquipmentSchedule(nec, "P-1\tPump\t400V 3PH\t4,57 kW\nP-2\tFan\t400V 3PH\t2,250 kW").rows;
-    expect(bare.map((r) => [r.tag, r.va, r.loadText])).toEqual([["P-1", 4570, "4.57 kW"], ["P-2", null, "2,250 kW"]]);
+    expect(bare.map((r) => [r.tag, r.va, r.loadText])).toEqual([["P-1", 4570, "4,57 kW"], ["P-2", null, "2,250 kW"]]);
   });
 
   it("keeps a row whose load reads both ways, marked or not, so it can be corrected", () => {
@@ -116,6 +116,59 @@ describe("a load typed in the preview grid", () => {
     // Nothing readable: the text stays in the grid, with the problem.
     expect(read("kVA", "TBD")).toEqual([null, "TBD kVA"]);
     expect(readEquipmentSchedule(nec, "P-1  Pump  208V 3PH  5 kVA  2,250 A").rows[0]).toMatchObject({ va: 5000, loadText: "5 kVA", problem: null });
+  });
+
+  // The cell, its heading, the load in VA and the text the preview grid gets.
+  const FORMS: ReadonlyArray<readonly [string, string, number | null, string]> = [
+    [".5", "kW", 500, ".5 kW"],
+    [".5 kW", "kW", 500, ".5 kW"],
+    [".5 kW (rated)", "Load", 500, ".5 kW"],
+    [",5", "kW", 500, ",5 kW"],
+    [".5", "kVA", 500, ".5 kVA"],
+    [".5 A", "Load", 180, ".5 A"],
+    [".5", "Amps", 180, ".5 A"],
+    ["2,250 kW (rated)", "Load", null, "2,250 kW"],
+    ["2,250 (rated)", "kW", null, "2,250 kW"],
+    ["max 2,250 kW", "Load", null, "2,250 kW"],
+    ["2,250 kVA max", "Load", null, "2,250 kVA"],
+    ["2,250 A each", "Load", null, "2,250 A"],
+    ["2,250 W (rated)", "Load", 2250, "2,250 W"],
+    ["2,250 (rated)", "Load", 2250, "2,250 VA"],
+    ["4,57 kW (rated)", "Load", 4570, "4,57 kW"],
+    ["1 250,5 kW", "Load", 1250500, "1250,5 kW"],
+    ["1.250,5", "kW", 1250500, "1.250,5 kW"],
+    ["approx. 5", "kW", 5000, "5 kW"],
+    ["5 kW per unit 2", "Load", 5000, "5 kW"],
+    ["2 circuits, 5", "kW", 5000, "5 kW"],
+    ["(2) 5", "kW", 5000, "5 kW"],
+    ["208V 3PH 5 kW", "Load", 5000, "5 kW"],
+    ["5-7", "kW", 7000, "7 kW"],
+    ["5 to 7 kW", "Load", 7000, "7 kW"],
+    ["10/12 kW", "Load", 12000, "10/12 kW"],
+    ["1/2 kW", "Load", 500, "1/2 kW"],
+    ["-5", "kW", 5000, "5 kW"],
+    ["5 kW / 6 kVA", "kW", 6000, "6 kVA"],
+    ["3 hp (2.2 kW)", "HP", 2200, "2.2 kW"],
+    ["5 kilowatts", "Load", 5000, "5 kW"],
+    ["kW 5", "Load", null, "kW 5"],
+    ["208/240V", "Load", null, "208/240V VA"],
+  ];
+
+  it.each(FORMS)("reads %j under %s the same in the list, the schedule and the preview", (cell, heading, va, text) => {
+    const paste = `Mark\tDescription\tVolts\tPhase\t${heading}\nP-1\tPump\t208\t3\t${cell}`;
+    const row = readEquipmentSchedule(nec, paste).rows[0];
+    expect([row?.va, row?.loadText]).toEqual([va, text]);
+    expect(readEquipmentList(nec, paste).rows[0]?.va).toBe(va);
+    expect(loadFromText(nec, text, 208, 3).va).toBe(va);
+  });
+
+  it.each(["1/2", "1 1/2", "1-1/2", "½", "1½", ".5", "1,5"])("reads %s hp as the motor table's size", (size) => {
+    const hp = /^(1\/2|½|\.5)$/.test(size) ? "0.5" : "1.5";
+    const { va } = loadFromText(nec, `${hp} hp`, 208, 3);
+    expect(va).toBeGreaterThan(0);
+    expect(loadFromText(nec, `${size} hp`, 208, 3).va).toBe(va);
+    expect(readEquipmentSchedule(nec, `Mark\tDescription\tVolts\tPhase\tHP\nP-1\tPump\t208\t3\t${size}`).rows[0]?.va).toBe(va);
+    expect(readEquipmentSchedule(nec, `P-1\tPump\t208V\t3PH\t${size} HP`).rows[0]?.va).toBe(va);
   });
 
   it("refuses a bare number or words instead of guessing the unit", () => {
