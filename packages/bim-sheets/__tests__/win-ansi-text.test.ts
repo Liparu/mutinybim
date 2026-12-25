@@ -8,6 +8,7 @@
  */
 import { PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from "pdf-lib";
 import { layoutMarkupLabels, type DrawingItem, sceneToSvg, markupToPrimitives, asElementId, type Primitive, type SheetScene } from "@permitzip/bim-kernel";
+import { nodeNoteFonts } from "../src/pdf";
 import { renderSheetPdfWith } from "../src/pdf-core";
 import { winAnsiText } from "../src/text/win-ansi";
 
@@ -116,6 +117,17 @@ describe("standard-font text in a sheet PDF", () => {
       { text: '⅜" HW', printed: '3/8" HW' },
       { text: "480V Δ − 208Y/120V", printed: "480V DELTA - 208Y/120V" },
     ]);
+  });
+
+  it("prints plan text with Central European letters in the note face, and leaves every other sheet's bytes alone", async () => {
+    const pdf = await renderSheetPdfWith(scene(["LOŽNICE PŘÍZEMÍ", "ŁAZIENKA", "OFFICE 101"]), META, null, nodeNoteFonts());
+    expect(pdf.substitutedText).toEqual([]);
+    expect(Buffer.from(pdf.bytes).toString("latin1")).toMatch(/\/BaseFont \/[A-Z]{6}\+MutinyBIMText-regular/);
+    // A character neither face draws keeps the stand-ins, and so does a print without the note fonts.
+    expect((await renderSheetPdfWith(scene(["PŘÍČKA 漢"]), META, null, nodeNoteFonts())).substitutedText).toEqual([{ text: "PŘÍČKA 漢", printed: "P?Í?KA ?" }]);
+    expect((await renderSheetPdfWith(scene(["PŘÍČKA"]), META, null)).substitutedText).toEqual([{ text: "PŘÍČKA", printed: "P?Í?KA" }]);
+    const plain = scene(["OFFICE 101", 'Ø25 1⅜"']);
+    expect(Buffer.from((await renderSheetPdfWith(plain, META, null, nodeNoteFonts())).bytes).equals(Buffer.from((await renderSheetPdfWith(plain, META, null)).bytes))).toBe(true);
   });
 
   it("maps every vulgar fraction to ASCII, hyphenated after a whole number, and anything else unknown to ?", () => {
