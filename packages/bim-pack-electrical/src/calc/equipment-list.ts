@@ -166,22 +166,27 @@ function fraction(text: string): number | null {
   return numberIn(text);
 }
 
-type FreeText = Partial<Record<ElectricalColumn, number>> & { phase?: 1 | 3 };
+/** The load columns in the order `equipmentLoad` takes them, each with its unit. */
+const LOAD_COLUMNS = [["kva", "kVA"], ["va", "VA"], ["kw", "kW"], ["w", "W"], ["hp", "hp"], ["amps", "A"]] as const;
+type LoadColumn = (typeof LOAD_COLUMNS)[number][0];
+
+type FreeText = Partial<Record<ElectricalColumn, number>> & { phase?: 1 | 3; /** The load numbers as written. */ written: Partial<Record<LoadColumn, string>> };
 
 /** Units written in a free-text cell: "1320W", "120V/1PH", "2 HP", "16A", "6 kW". */
 function freeText(cells: readonly string[]): FreeText {
   const text = cells.join(" ");
-  const out: FreeText = {};
-  const grab = (re: RegExp) => {
+  const out: FreeText = { written: {} };
+  const grab = (re: RegExp, load?: LoadColumn) => {
     const m = re.exec(text);
+    if (m?.[1] && load) out.written[load] = m[1];
     return m?.[1] ? fraction(m[1]) : null;
   };
-  const kva = grab(/(\d[\d,.]*)\s*kva\b/i);
-  const kw = grab(/(\d[\d,.]*)\s*kw\b/i);
-  const va = grab(/(\d[\d,.]*)\s*va\b/i);
-  const w = grab(/(\d[\d,.]*)\s*w(atts?)?\b/i);
-  const hp = grab(/(\d+(?:\s+\d+\/\d+|\/\d+|[.,]\d+)?)\s*hp\b/i);
-  const a = grab(/(\d[\d,.]*)\s*(?:a|amps?|fla|mca)\b/i);
+  const kva = grab(/(\d[\d,.]*)\s*kva\b/i, "kva");
+  const kw = grab(/(\d[\d,.]*)\s*kw\b/i, "kw");
+  const va = grab(/(\d[\d,.]*)\s*va\b/i, "va");
+  const w = grab(/(\d[\d,.]*)\s*w(atts?)?\b/i, "w");
+  const hp = grab(/(\d+(?:\s+\d+\/\d+|\/\d+|[.,]\d+)?)\s*hp\b/i, "hp");
+  const a = grab(/(\d[\d,.]*)\s*(?:a|amps?|fla|mca)\b/i, "amps");
   const v = grab(/(\d{3})\s*v\b/i);
   if (kva !== null) out.kva = kva;
   if (kw !== null) out.kw = kw;
@@ -233,14 +238,36 @@ export function equipmentLoad(nec: NecEdition, values: LoadValues, voltageV: num
   return { va: null, vaBasis: "", problem: "No load: give VA, W, kW, kVA, amps or hp" };
 }
 
-/**
- * The refusal of a load that is two loads to two readers: "2,250 kW" is 2250
- * where commas group thousands and 2.25 where they mark decimals. "1,320 W"
- * stays 1320: nobody lists a load of 1.32 W.
- */
-function twoLoads(text: string): { readonly written: string; readonly load: RowLoad } | null {
-  for (const [written, number = ""] of text.matchAll(/([\d,.]*\d)\s*(?:kva|kw|hp|a|amps?|fla|mca)\b/gi)) {
-    if (readsBothWays(number)) return { written, load: { va: null, vaBasis: "", problem: `"${written}" can mean ${number.replace(",", ".")} or ${number.replace(",", "")}: write the one you mean, without a comma` } };
+/** The one load number a row or a cell is read from: checked, added up and shown as this and nothing else. */
+interface LoadCell {
+  readonly values: LoadValues;
+  /** As the preview grid shows it: "4.57 kW", "2,250 kW". */
+  readonly text: string;
+  /**
+   * The refusal of a load that is two loads to two readers: "2,250 kW" is 2250
+   * where commas group thousands and 2.25 where they mark decimals. "1,320 W"
+   * stays 1320: nobody lists a load of 1.32 W.
+   */
+  readonly refusal: RowLoad | null;
+}
+
+function loadCell(column: LoadColumn, value: number, written: string, shown: string): LoadCell {
+  const unit = LOAD_COLUMNS.find(([c]) => c === column)?.[1] ?? "";
+  const number = /[\d,.]*\d/.exec(written)?.[0] ?? "";
+  const problem = column !== "va" && column !== "w" && readsBothWays(number) ? readsBothWaysProblem(`${number} ${unit}`, number) : null;
+  return { values: { [column]: value }, text: problem ? `${number} ${unit}` : `${shown} ${unit}`, refusal: problem ? { va: null, vaBasis: "", problem } : null };
+}
+
+/** "2,250 kW" can mean 2.250 or 2250: what a cell says until someone picks one. */
+export function readsBothWaysProblem(quoted: string, number: string): string {
+  return `"${quoted}" can mean ${number.replace(",", ".")} or ${number.replace(",", "")}: write the one you mean, without a comma`;
+}
+
+/** The first load written with its unit, in the order `equipmentLoad` takes them. */
+function writtenLoad(free: FreeText): LoadCell | null {
+  for (const [c] of LOAD_COLUMNS) {
+    const value = free[c];
+    if (value !== undefined) return loadCell(c, value, free.written[c] ?? "", String(value));
   }
   return null;
 }
@@ -257,7 +284,7 @@ export function loadFromText(nec: NecEdition, text: string, voltageV: number | n
   if (f.kva === undefined && f.va === undefined && f.kw === undefined && f.w === undefined && f.hp === undefined && f.amps === undefined) {
     return { va: null, vaBasis: "", problem: numberIn(t) === null ? `"${t}" isn't a load: write it like 17 kW, 1,320 W, 4.2 A or 2 hp` : `Say what ${t} is: kW, W, VA, A or hp` };
   }
-  return twoLoads(t)?.load ?? equipmentLoad(nec, f, voltageV, phases);
+  return writtenLoad(f)?.refusal ?? equipmentLoad(nec, f, voltageV, phases);
 }
 
 // ---------------------------------------------------------------- reading
@@ -322,15 +349,32 @@ function readRaw(text: string, words: ReadonlyArray<readonly [Column, RegExp]>):
   return { rows, headerLine };
 }
 
-/** The row's load columns as written, each with its column's unit. */
-function loadCells(byCol: RawRow["byCol"]): string[] {
-  return (["kva", "va", "kw", "w", "amps", "hp"] as const).flatMap((c) => (byCol[c] ? [`${byCol[c]} ${c === "amps" ? "A" : c === "kva" ? "kVA" : c === "kw" ? "kW" : c === "va" ? "VA" : c === "w" ? "W" : "hp"}`] : []));
+/**
+ * The cell a row's load is read from: the first load column that holds a
+ * number, in `equipmentLoad`'s order, else a load written in the row's text.
+ * A cell that says its own unit ("2 kW" under Load) keeps it.
+ */
+function rowLoadCell(byCol: RawRow["byCol"], free: FreeText): LoadCell | null {
+  for (const [c] of LOAD_COLUMNS) {
+    const cell = byCol[c]?.trim() ?? "";
+    const own = /^[\d.,/\s]*\d\s*[a-z]+$/i.test(cell) ? writtenLoad(freeText([cell])) : null;
+    if (own) return own;
+    const value = c === "hp" ? fraction(cell) : numberIn(cell);
+    if (value !== null) return loadCell(c, value, cell, cell);
+  }
+  return writtenLoad(free);
 }
 
-function electricalRow(nec: NecEdition, raw: RawRow, defaults: EquipmentDefaults): { row: ParsedEquipment; free: FreeText } | null {
+/** A load column's text that holds no number ("TBD kVA"), so it stays in the grid. */
+function unreadLoadText(byCol: RawRow["byCol"]): string {
+  const c = LOAD_COLUMNS.find(([name]) => byCol[name]);
+  return c ? `${byCol[c[0]] ?? ""} ${c[1]}` : "";
+}
+
+function electricalRow(nec: NecEdition, raw: RawRow, defaults: EquipmentDefaults): { row: ParsedEquipment; loadText: string } | null {
   const { byCol, cells, hasHeader, line } = raw;
   const free = freeText(cells);
-  const n = (c: ElectricalColumn): number | null => (byCol[c] !== undefined ? (c === "hp" ? fraction(byCol[c] ?? "") : numberIn(byCol[c] ?? "")) : (free[c] ?? null));
+  const n = (c: "quantity" | "voltage"): number | null => (byCol[c] !== undefined ? numberIn(byCol[c] ?? "") : (free[c] ?? null));
   const first = cells[0] ?? "";
   const tag = byCol.tag ?? (hasHeader ? "" : /^[A-Z]{1,3}[-.]?\d+[A-Z]?$/i.test(first) ? first : "");
   const description = byCol.description ?? cells.filter((c, k) => !(k === 0 && tag !== "") && (numberIn(c) === null || /[a-z]{3,}/i.test(c))).join(" ").trim();
@@ -338,10 +382,12 @@ function electricalRow(nec: NecEdition, raw: RawRow, defaults: EquipmentDefaults
   const voltageV = n("voltage") ?? defaults.voltageV ?? null;
   const phaseText = byCol.phase;
   const phases: 1 | 3 | null = phaseText ? (numberIn(phaseText) === 3 ? 3 : 1) : (free.phase ?? defaults.phases ?? null);
-  const load = twoLoads(loadCells(byCol)[0] ?? cells.join(" "))?.load ?? equipmentLoad(nec, { kva: n("kva"), va: n("va"), kw: n("kw"), w: n("w"), hp: n("hp"), amps: n("amps") }, voltageV, phases);
+  const cell = rowLoadCell(byCol, free);
+  const load = cell?.refusal ?? equipmentLoad(nec, cell?.values ?? {}, voltageV, phases);
   const { cls, basis } = suggestLoadClass(`${description} ${tag}`);
-  if (!description && load.va === null) return null;
-  return { row: { line, tag, description: description || tag || `Line ${line}`, quantity, voltageV, phases, va: load.va, vaBasis: load.vaBasis, suggestedClass: cls, classBasis: basis, problem: load.problem }, free };
+  // A row that is only a mark says nothing yet; one whose load reads both ways stays, to be corrected.
+  if (!description && load.va === null && !cell?.refusal) return null;
+  return { row: { line, tag, description: description || tag || `Line ${line}`, quantity, voltageV, phases, va: load.va, vaBasis: load.vaBasis, suggestedClass: cls, classBasis: basis, problem: load.problem }, loadText: cell?.text ?? unreadLoadText(byCol) };
 }
 
 /**
@@ -394,9 +440,7 @@ export function readEquipmentSchedule(nec: NecEdition, text: string, defaults: E
     const mbhFree = /(\d[\d,.]*)\s*(?:mbh|mbtuh|kbtuh)\b/i.exec(all);
     const btuFree = /(\d[\d,.]*)\s*btu(?:h|\/h(?:r)?)?\b/i.exec(all);
     const mbh = mbhCol ?? (btuhCol !== null ? btuhCol / 1000 : null) ?? (mbhFree?.[1] ? numberIn(mbhFree[1]) : null) ?? (btuFree?.[1] ? (numberIn(btuFree[1]) ?? 0) / 1000 : null);
-    const f = r.free;
-    const freeLoad = f.kva !== undefined ? `${f.kva} kVA` : f.va !== undefined ? `${f.va} VA` : f.kw !== undefined ? `${f.kw} kW` : f.w !== undefined ? `${f.w} W` : f.hp !== undefined ? `${f.hp} hp` : f.amps !== undefined ? `${f.amps} A` : "";
-    const loadText = raw.hasHeader ? (loadCells(byCol)[0] ?? "") : (twoLoads(all)?.written ?? freeLoad);
+    const { loadText } = r;
     const connection = byCol.connection?.trim() || CONNECTION_WORDS.exec(all)?.[0] || "";
     const coldWater = sizeIn(byCol.cw);
     const hotWater = sizeIn(byCol.hw);

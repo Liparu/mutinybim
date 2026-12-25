@@ -1,5 +1,6 @@
 import { necEdition, type NecEdition } from '@permitzip/bim-calc'
-import { loadFromText, numberIn, suggestLoadClass, type LoadClass } from '@permitzip/bim-pack-electrical'
+import { loadFromText, numberIn, readsBothWaysProblem, suggestLoadClass, type LoadClass } from '@permitzip/bim-pack-electrical'
+import { readsBothWays } from '@permitzip/bim-units'
 import type { EquipmentRequirementBaseline, ParamDef, ParamValue } from '@permitzip/bim-kernel'
 
 /**
@@ -348,6 +349,15 @@ export function parseCurrentAmps(raw: string, label: string): { readonly value: 
   return { value: round2(n) }
 }
 
+/**
+ * A load current that is two currents to two readers ("2,250" is 2250 or 2.25), which
+ * is asked about before anything is worked out from it. Null: it reads one way.
+ */
+export function doubtfulAmps(raw: string, label: 'FLA' | 'MCA'): { readonly value: null; readonly problem: string } | null {
+  const number = /[\d,.]*\d/.exec(raw)?.[0] ?? ''
+  return readsBothWays(number) ? { value: null, problem: `${label} ${readsBothWaysProblem(number, number)}` } : null
+}
+
 export function parseGasMbh(raw: string, headerUnit?: HeaderRule['headerUnit']): { readonly value: number | null; readonly problem?: string } {
   const t = raw.trim()
   if (!t || NO_TOKEN.test(t)) return { value: null }
@@ -496,19 +506,19 @@ export function normalizeMultiDisciplineRow(
   }
   const phases: 1 | 3 | null = pRaw === 1 || pRaw === 3 ? pRaw : null
 
-  const flaRes = parseCurrentAmps(row.fla, 'FLA')
+  const flaRes = doubtfulAmps(row.fla, 'FLA') ?? parseCurrentAmps(row.fla, 'FLA')
   if (flaRes.problem) problems.push(flaRes.problem)
-  const mcaRes = parseCurrentAmps(row.mca, 'MCA')
+  const mcaRes = doubtfulAmps(row.mca, 'MCA') ?? parseCurrentAmps(row.mca, 'MCA')
   if (mcaRes.problem) problems.push(mcaRes.problem)
   const mocpRes = parseCurrentAmps(row.mocp, 'MOCP')
   if (mocpRes.problem) problems.push(mocpRes.problem)
 
-  // Compute load VA from explicit load text, or fall back to FLA/MCA with voltage & phase.
+  // Compute load VA from explicit load text, or fall back to FLA/MCA with voltage & phase. An FLA that couldn't be read is not replaced by the MCA.
   const loadText = row.load.trim()
     ? row.load.trim()
     : flaRes.value !== null && voltageV !== null
       ? `${flaRes.value} A`
-      : mcaRes.value !== null && voltageV !== null
+      : !flaRes.problem && mcaRes.value !== null && voltageV !== null
         ? `${mcaRes.value} A`
         : ''
   const loadRead =

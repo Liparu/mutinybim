@@ -89,6 +89,35 @@ describe("a load typed in the preview grid", () => {
     expect(bare.map((r) => [r.tag, r.va, r.loadText])).toEqual([["P-1", 4570, "4.57 kW"], ["P-2", null, "2,250 kW"]]);
   });
 
+  it("keeps a row whose load reads both ways, marked or not, so it can be corrected", () => {
+    const problem = '"2,250 kW" can mean 2.250 or 2250: write the one you mean, without a comma';
+    const { rows } = readEquipmentSchedule(nec, "Mark\tkW\nP-1\t2,250\n\t2,250\nP-3\t2.25");
+    expect(rows.map((r) => [r.line, r.tag, r.va, r.loadText, r.problem])).toEqual([
+      [2, "P-1", null, "2,250 kW", problem],
+      [3, "", null, "2,250 kW", problem],
+      [4, "P-3", 2250, "2.25 kW", null],
+    ]);
+    expect(readEquipmentList(nec, "Mark\tkW\nP-1\t2,250").rows).toMatchObject([{ tag: "P-1", va: null, problem }]);
+  });
+
+  it("checks, adds up and shows one and the same cell when a row fills several load columns", () => {
+    const read = (header: string, cells: string) => {
+      const row = readEquipmentSchedule(nec, `Mark\tDescription\tVolts\tPhase\t${header}\nP-1\tPump\t208\t3\t${cells}`).rows[0];
+      return [row?.va, row?.loadText];
+    };
+    expect(read("kVA\tkW", "TBD\t2,250")).toEqual([null, "2,250 kW"]);
+    expect(read("kVA\tkW", "TBD\t2.25")).toEqual([2250, "2.25 kW"]);
+    // The load comes from the kVA, so a doubtful current beside it changes nothing.
+    expect(read("kVA\tAmps", "5\t2,250")).toEqual([5000, "5 kVA"]);
+    expect(read("Amps\tHP", "7.5\t2")).toEqual([loadFromText(nec, "2 hp", 208, 3).va, "2 hp"]);
+    // A cell that says its own unit keeps it, and a load column comes before a load named in the description.
+    expect(read("Load", "2.25 kW")).toEqual([2250, "2.25 kW"]);
+    expect(readEquipmentSchedule(nec, "Mark\tDescription\tkW\nT-1\tFeeds a 45 kVA transformer\t2").rows[0]).toMatchObject({ va: 2000, loadText: "2 kW" });
+    // Nothing readable: the text stays in the grid, with the problem.
+    expect(read("kVA", "TBD")).toEqual([null, "TBD kVA"]);
+    expect(readEquipmentSchedule(nec, "P-1  Pump  208V 3PH  5 kVA  2,250 A").rows[0]).toMatchObject({ va: 5000, loadText: "5 kVA", problem: null });
+  });
+
   it("refuses a bare number or words instead of guessing the unit", () => {
     expect(loadFromText(nec, "17", 208, 3)).toMatchObject({ va: null, problem: "Say what 17 is: kW, W, VA, A or hp" });
     expect(loadFromText(nec, "TBD", 208, 3).problem).toBe('"TBD" isn\'t a load: write it like 17 kW, 1,320 W, 4.2 A or 2 hp');

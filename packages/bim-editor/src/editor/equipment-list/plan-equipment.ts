@@ -15,6 +15,7 @@ import {
 import { EQUIPMENT_DRAFT_FIELDS, EQUIPMENT_DRAFT_PARAMETERS } from '@permitzip/bim-library'
 import { declareParameters, parseParameterText, undeclared, type EquipmentParameter } from './parameters'
 import {
+  doubtfulAmps,
   MULTI_DISCIPLINE_EXTRA_PARAM_DEFS,
   equipmentRequirementBaselineOf,
   normalizeMultiDisciplineRow,
@@ -336,7 +337,8 @@ function toMultiDisciplineRow(row: EquipmentDraftRow): MultiDisciplineEquipmentR
     phase: row.phase,
     load: row.load,
     fla: row.fla ?? '',
-    mca: row.mca ?? '',
+    // The MCA has a grid column of its own once the sheet names it: what is typed there counts.
+    mca: row.extras?.mca ?? row.mca ?? '',
     mocp: row.mocp ?? '',
     connection: row.connection,
     gasMbh: row.gasMbh,
@@ -484,9 +486,10 @@ export function checkDraftRow(nec: NecEdition | null, row: EquipmentDraftRow, ta
       problems.push(`The column for ${name} isn't a parameter this list knows any more; choose another or Not used.`)
       continue
     }
-    const read = parseParameterText(p, raw)
-    if ('problem' in read) problems.push(read.problem)
-    else if (read.value !== null) extras[name] = read.value
+    const read = (name === 'mca' ? doubtfulAmps(raw, 'MCA') : null) ?? parseParameterText(p, raw)
+    if ('problem' in read) {
+      if (!problems.includes(read.problem)) problems.push(read.problem)
+    } else if (read.value !== null) extras[name] = read.value
   }
 
   const { cls } = suggestLoadClass(`${row.description} ${mark}`)
