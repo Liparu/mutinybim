@@ -235,6 +235,10 @@ describe("a load typed in the preview grid", () => {
     expect(loadFromText(nec, text, 208, 3).va).toBe(va);
   });
 
+  it.each(["rated\u00a0−5 kW", "120 V\u00a0(−\u00a05 kW)"])("keeps the minus of %j typed straight into the preview, no-break space and all", (cell) => {
+    expect(loadFromText(nec, cell, 208, 3).va).toBeNull();
+  });
+
   it.each(["1/2", "1 1/2", "1-1/2", "½", "1½", ".5", "1,5"])("reads %s hp as the motor table's size", (size) => {
     const hp = /^(1\/2|½|\.5)$/.test(size) ? "0.5" : "1.5";
     const { va } = loadFromText(nec, `${hp} hp`, 208, 3);
