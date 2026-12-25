@@ -183,12 +183,13 @@ function plainNumbers(cell: string): string {
 }
 
 /**
- * Keep a minus on the selected number: one that starts the cell, or stands right
- * at the number after a space or a bracket ("rated -5 kW", "(-5 kW)"). The dash
- * of a range ("5 - 7 A") or between words ("Pump - 5 kW", "EF-5 kW") is not one.
+ * Keep a minus on the selected number: one that starts the cell or follows a
+ * bracket or other punctuation ("(- 5 kW)", "load: - 5 kW"), or stands right at
+ * the number after a space ("rated -5 kW"). The dash of a range ("5 - 7 A") or
+ * between words ("Pump - 5 kW", "EF-5 kW") is not one.
  */
 function signedNumber(text: string, match: RegExpExecArray): string {
-  const minus = /^\s*[-−–]\s*$|(?:\t|[([:,;/=]\s*|[^\d\s] +)[-−–]$/.test(text.slice(0, match.index));
+  const minus = /(?:^|[\t([,:;/=])\s*[-−–]\s*$|[^\d\s]\s+[-−–]$/.test(text.slice(0, match.index));
   return (minus ? "-" : "") + match[1];
 }
 

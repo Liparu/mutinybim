@@ -120,7 +120,7 @@ describe("a load typed in the preview grid", () => {
 
   it.each(["FLA", "MCA"])("validates the signed current under %s in the list, schedule and preview", (heading) => {
     const paste = (cell: string) => `Mark\tDescription\tVolts\tPhase\t${heading}\tMOCP\nP-1\tPump\t120\t1\t${cell}\t20`;
-    for (const cell of ["-2.25", "-2.25 A", "–2.25 A", "0.3 kW (-2.25 A)", "2,250 A (0.3 kW)", "0.3 kW"]) {
+    for (const cell of ["-2.25", "-2.25 A", "–2.25 A", "0.3 kW (-2.25 A)", "0.3 kW (- 2.25 A)", "0.3 kW (− 2.25 A)", "0.3 kW [- 2.25 A]", "2,250 A (0.3 kW)", "0.3 kW"]) {
       const row = readEquipmentSchedule(nec, paste(cell)).rows[0];
       expect(row).toMatchObject({ va: null, problem: expect.stringContaining(heading) });
       expect(readEquipmentList(nec, paste(cell)).rows[0]).toMatchObject({ va: null, problem: row?.problem });
@@ -198,6 +198,10 @@ describe("a load typed in the preview grid", () => {
     ["rated -5 kW", "Load", null, "-5 kW"],
     ["120 V (−5 kW)", "Load", null, "-5 kW"],
     ["rated -5", "kW", null, "-5 kW"],
+    ["rated\u00a0−5 kW", "Load", null, "-5 kW"],
+    ["120 V (- 5 kW)", "Load", null, "-5 kW"],
+    ["load: - 5 kW", "Load", null, "-5 kW"],
+    ["Pump (208 V - 5 kW)", "Load", 5000, "5 kW"],
     ["5 - 7 kW", "Load", 7000, "7 kW"],
     ["5 kW at -10 °C", "Load", 5000, "5 kW"],
     ["Heater - 5 kW", "Load", 5000, "5 kW"],
