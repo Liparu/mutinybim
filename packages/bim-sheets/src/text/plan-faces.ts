@@ -1,6 +1,6 @@
 import fontkit from "@pdf-lib/fontkit";
 import type { PDFDocument, PDFFont } from "pdf-lib";
-import { NOTE_FONT_CODEPOINTS, NOTE_FONT_FACES, type NoteFace, type SheetScene } from "@permitzip/bim-kernel";
+import { NOTE_FONT_CODEPOINTS, NOTE_FONT_FACES, sheetTextFamily, type NoteFace, type SheetScene } from "@permitzip/bim-kernel";
 import { pdfSubsetTag } from "../pdf-primitives";
 import { loadVerifiedFace, type NoteFontSource } from "./fonts";
 
@@ -24,8 +24,7 @@ export function planFaces(doc: PDFDocument, standard: PDFFont, noteFonts: NoteFo
   const sheetCharacters = () => [...new Set(primitives.flatMap((p) => (p.kind === "text" ? [...p.text] : [])))].sort().join("");
   return async (text: string, fontFamily?: string, bold?: boolean, italic?: boolean): Promise<PlanFace | undefined> => {
     if (!noteFonts) return undefined;
-    const fam = fontFamily?.toLowerCase() ?? "";
-    if (["courier", "mono", "times", "serif", "georgia"].some((w) => fam.includes(w))) return undefined; // the PDF core's own families
+    if (sheetTextFamily(fontFamily, "fallback") !== "sans") return undefined;
     const cps = [...text].map((c) => c.codePointAt(0) ?? 0);
     if (!cps.some((c) => c >= 0x100 && c <= 0x17f && !winAnsiSet.has(c)) || !cps.every((c) => noteCodepoints.has(c))) return undefined;
     const key: NoteFace = bold ? (italic ? "boldItalic" : "bold") : italic ? "italic" : "regular";

@@ -119,6 +119,18 @@ describe("standard-font text in a sheet PDF", () => {
     ]);
   });
 
+  it("honors an explicit sans-serif family without changing serif or fixed-width faces", async () => {
+    const labels = scene(["PŘÍČKA", "ŁAZIENKA", "ÁRVÍZTŰRŐ", "KUCHYNĚ"]);
+    const families = ["sans-serif", "Arial, sans-serif", "serif", "monospace"];
+    const primitives = labels.primitives.map((p, i) => ({ ...p, fontFamily: families[i] }));
+    const pdf = await renderSheetPdfWith({ ...labels, primitives }, META, null, nodeNoteFonts());
+    expect(pdf.substitutedText).toEqual([{ text: "ÁRVÍZTŰRŐ", printed: "ÁRVÍZT?R?" }, { text: "KUCHYNĚ", printed: "KUCHYN?" }]);
+    // Ordinary text with the same explicit family retains its original face.
+    const plain = scene(["OFFICE 101"]);
+    const legacy = await renderSheetPdfWith({ ...plain, primitives: plain.primitives.map((p) => ({ ...p, fontFamily: "sans-serif" })) }, META, null, nodeNoteFonts());
+    expect(Buffer.from(legacy.bytes).toString("latin1")).toContain("/BaseFont /Times-Roman");
+  });
+
   it("prints plan text with Central European letters in the note face, and leaves every other sheet's bytes alone", async () => {
     const pdf = await renderSheetPdfWith(scene(["LOŽNICE PŘÍZEMÍ", "ŁAZIENKA", "OFFICE 101"]), META, null, nodeNoteFonts());
     expect(pdf.substitutedText).toEqual([]);
