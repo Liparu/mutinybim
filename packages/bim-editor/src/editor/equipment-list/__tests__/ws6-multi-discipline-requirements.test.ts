@@ -201,6 +201,22 @@ describe('WS-6 Pillar 3B: Generalized Multi-Discipline Equipment Requirements Sc
     }
   })
 
+  it.each([
+    ['0', 0, 0],
+    ['0,124', 0.124, 15],
+    ['N/A', null, 360],
+  ] as const)('distinguishes a stated FLA of %s from a missing one before falling back to MCA', (amps, fla, va) => {
+    const paste = `Mark\tDescription\tVolts\tPhase\tFLA\tMCA\tMOCP\nP-1\tPump\t120\t1\t${amps}\t3\t20`
+    const model = emptyModel()
+    const rows = readDraft(NEC_2023, paste)
+    const checks = checkDraft(NEC_2023, model, rows)
+    expect(checks[0]).toMatchObject({ va, problems: [], multiDiscipline: { fla, mca: 3 } })
+    const batch = plannedEquipmentBatch(model, rows, checks, () => 'pump-1')
+    if ('refused' in batch) throw new Error(batch.refused)
+    const saved = Object.values(runCmd(model, batch.command).elements).find((e): e is PartInstance => e.kind === 'part')
+    expect(saved?.values).toMatchObject({ load_va: va, ...(fla !== null ? { fla } : {}) })
+  })
+
   it.each(['FLA', 'MCA'])('rejects wrong units under %s before deriving a current or VA', (heading) => {
     const check = (value: string) => {
       const text = `Mark\tDescription\tVolts\tPhase\t${heading}\tMOCP\nP-1\tPump\t120\t1\t${value}\t20`

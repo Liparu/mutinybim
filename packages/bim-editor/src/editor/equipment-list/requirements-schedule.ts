@@ -356,7 +356,9 @@ export function parseLoadAmps(raw: string, label: 'FLA' | 'MCA'): { readonly val
   if (!raw.trim() || NO_TOKEN.test(raw.trim())) return { value: null }
   const { value, problem } = readLoadCurrent(raw, label)
   if (problem) return { value: null, problem }
-  return { value: value === null || value === 0 ? null : round2(value) }
+  // Keep an explicit 0 distinct from an absent FLA. Round only the final VA,
+  // as the electrical list does, so the preview and the saved load agree.
+  return { value }
 }
 
 export function parseGasMbh(raw: string, headerUnit?: HeaderRule['headerUnit']): { readonly value: number | null; readonly problem?: string } {
